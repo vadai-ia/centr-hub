@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { METAS_REFETCH_MIN_GAP_MS } from "@/lib/constants";
 import {
   loadMonthAchievementsAction,
   saveThresholdsAction,
@@ -354,6 +355,15 @@ type MetaCloseRateRows = AdminMetasData["currentCloseRates"]["rows"];
 
 const SUBJECT_ORDER: Record<GoalSubject, number> = { team: 0, organic: 1, advisor: 2 };
 
+/**
+ * Hora del reloj de quien mira la pantalla. Aquí SÍ es correcto el reloj del
+ * navegador (y no la zona de la organización): lo que se comunica es "cuándo
+ * pedí yo este número", no cuándo ocurrió un hecho del negocio.
+ */
+function formatClock(d: Date): string {
+  return d.toLocaleTimeString("es-MX", { hour: "numeric", minute: "2-digit" });
+}
+
 function sortSubjects(a: MetaHistoryRow, b: MetaHistoryRow): number {
   // Equipo, luego venta orgánica, luego vendedores por nombre — el mismo orden
   // en que se reparte la meta mensual.
@@ -506,20 +516,51 @@ function MonthHistory({
   // terminaron de pagarse, y el snapshot las deja fuera. Sin esto la barra
   // contradecía a su propio "Ver pedidos", que siempre recalculó.
   const [fresh, setFresh] = useState<Record<string, number> | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    setFresh(null);
+  /** Cuándo se trajo el número que está pintado (hora del navegador). */
+  const [fetchedAt, setFetchedAt] = useState<Date | null>(null);
+  const lastFetchRef = useRef(0);
+  const cancelledRef = useRef(false);
+
+  const refetch = useCallback(() => {
+    lastFetchRef.current = Date.now();
     loadMonthAchievementsAction(monthKey)
       .then((res) => {
-        if (!cancelled && res.ok) setFresh(res.achieved);
+        if (cancelledRef.current || !res.ok) return;
+        setFresh(res.achieved);
+        setFetchedAt(new Date());
       })
       .catch(() => {
         // Si falla, se queda lo congelado: es preferible a vaciar la barra.
       });
-    return () => {
-      cancelled = true;
-    };
   }, [monthKey]);
+
+  useEffect(() => {
+    cancelledRef.current = false;
+    setFresh(null);
+    setFetchedAt(null);
+    refetch();
+    return () => {
+      cancelledRef.current = true;
+    };
+  }, [monthKey, refetch]);
+
+  // Al VOLVER a la pestaña se vuelve a pedir el logrado. Sin temporizador a
+  // propósito: la venta de hoy entra por webhook en cualquier momento, pero
+  // nadie mira una meta mensual segundo a segundo — y un `setInterval` sobre
+  // una server action es lo que agotó el CPU de Vercel.
+  useEffect(() => {
+    const onVisible = () => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      if (Date.now() - lastFetchRef.current < METAS_REFETCH_MIN_GAP_MS) return;
+      refetch();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
+  }, [refetch]);
 
   /**
    * Sujetos que VENDIERON pero no tienen meta (la dirección, un vendedor sin
@@ -581,16 +622,15 @@ function MonthHistory({
       <h3 className="mb-1 text-sm font-semibold capitalize text-slate-700 dark:text-slate-200">
         {label}
       </h3>
-      {live ? (
-        <p className="mb-3 text-xs text-slate-400 dark:text-slate-500">
-          Avance en tiempo real del mes en curso.
-        </p>
-      ) : (
-        <p className="mb-3 text-xs text-slate-400 dark:text-slate-500">
-          Recalculado con los pedidos de hoy: una venta de este mes que terminó de pagarse después
-          sí cuenta aquí. La meta es la que estaba puesta al cerrar.
-        </p>
-      )}
+      <p className="mb-3 text-xs text-slate-400 dark:text-slate-500">
+        {live
+          ? "Avance en tiempo real del mes en curso."
+          : "Recalculado con los pedidos de hoy: una venta de este mes que terminó de pagarse después sí cuenta aquí. La meta es la que estaba puesta al cerrar."}
+        {/* Un número viejo tiene que LEERSE viejo: sin esta hora, la barra y
+            "Ver pedidos" parecen contradecirse cuando en realidad son de dos
+            momentos distintos. */}
+        {fetchedAt && <> · Actualizado {formatClock(fetchedAt)}</>}
+      </p>
       <div className="space-y-5">
         <MonthCloseRate monthKey={monthKey} initialRows={closeRates} />
         {metrics.map((m) => {

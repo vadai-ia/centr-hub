@@ -1173,3 +1173,15 @@ Warnings de Supabase Security Advisor documentados aquí como deuda aceptada. No
 6. Cualquier error nuevo que descubras o workaround que aplique, agrégalo a `ERRORES.md` antes de cerrar el milestone. **Formato obligatorio (condensado):** cada entrada es `### Título` + bullets `Causa raíz:` y `Regla:` — **solo la lección accionable** (causa raíz + cómo evitarla). NO incluir narrativa de diagnóstico, fechas, hashes de commit, UUIDs/IDs de un solo uso, nombres de ejemplo, ni redundancia con entradas existentes (si la lección ya está, amplía esa entrada en vez de duplicar). SÍ preservar el invariante que protege el sistema (migración, tabla/columna/función, regla R#/O#) + referencia mínima al código. El estándar completo está en la cabecera de `ERRORES.md` ("Formato obligatorio de cada entrada").
 7. Cualquier ajuste visual pendiente que detectes durante implementación, agrégalo a `UX-FIXES.md` para que F7 lo procese.
 8. Al cerrar el milestone, valida el checklist del prompt antes de hacer el commit final.
+
+### La pantalla de Metas se refresca al VOLVER a la pestaña, nunca con un temporizador
+
+La pantalla se arma en el servidor **una sola vez, al abrirla**, mientras que "Ver pedidos" consulta la base **en el momento del clic**. Con la pestaña abierta toda la mañana la barra se quedaba con el número de esa hora y la tabla seguía viva: la MISMA pantalla se contradecía — exactamente lo que esa sección promete que no puede pasar. **Medido en Centr:** la barra marcaba 67% con $5,971,498 (el acumulado de primera hora) mientras el equipo ya iba en $6,278,292.50; los $311,025 de diferencia habían entrado esa mañana. Se reportó como "no está actualizando los porcentajes".
+
+Hoy `MonthHistory` vuelve a pedir el logrado en `visibilitychange` y `focus`, con un hueco mínimo de `METAS_REFETCH_MIN_GAP_MS` (60 s) entre dos recálculos, y pinta **"· Actualizado 4:12 p.m."** junto al mes.
+
+**NO hay `setInterval`, y es el invariante:** un temporizador sobre una server action es lo que agotó el Active CPU del plan de Vercel y **pausó el proyecto entero** (ver "Recarga de fondo adaptativa"). Aquí ni siquiera haría falta — nadie mira una meta mensual segundo a segundo. La hora se formatea con el reloj del NAVEGADOR a propósito: comunica "cuándo pedí yo este número", no cuándo ocurrió un hecho del negocio (que sí va en la zona de la organización). Guard: `tests/metas-refresh-wiring.test.ts`, que ignora comentarios para no dispararse con la explicación de por qué no hay temporizador.
+
+**Sigue pendiente** la misma leyenda en la tarjeta "Metas del mes" del Dashboard: ahí el refresco no conviene (recalcular el tablero entero es caro), solo la hora.
+
+**No requiere migración.**

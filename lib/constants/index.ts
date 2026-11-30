@@ -155,6 +155,20 @@ export const REALTIME_BURST_WINDOW_MS = 1_000;
 export const REALTIME_BURST_FULL_RELOAD_THRESHOLD = 8;
 
 /**
+ * Admin → Metas: hueco mínimo entre dos recálculos del logrado al VOLVER a
+ * la pestaña. La pantalla se arma una sola vez al abrirla, así que con la
+ * pestaña abierta toda la mañana la barra se queda con el número de esa hora
+ * mientras "Ver pedidos" sigue consultando en vivo — la misma pantalla se
+ * contradecía sola, que es justo lo que esa sección promete que no pasa.
+ *
+ * NO hay temporizador: solo `visibilitychange`/`focus`. Un `setInterval`
+ * sobre una server action es lo que agotó el CPU de Vercel (ver
+ * `realtime-refresh-policy`), y aquí ni siquiera haría falta: nadie mira una
+ * meta mensual segundo a segundo.
+ */
+export const METAS_REFETCH_MIN_GAP_MS = 60_000 as const;
+
+/**
  * Auto-ocultar cerradas (anti-ruido — Fix de pipeline).
  *
  * `DEFAULT_HIDE_CLOSED_AFTER_DAYS` — umbral global por defecto: una opp
