@@ -64,7 +64,8 @@
     "whaapy:harness-postventa-message": "tsx --tsconfig scripts/tsconfig.json scripts/whaapy/harness-postventa-message.ts",
     "whaapy:harness-venta-delivery": "tsx --tsconfig scripts/tsconfig.json scripts/whaapy/harness-venta-delivery.ts",
     "maintenance:backfill-online-orders": "tsx --tsconfig scripts/tsconfig.json scripts/maintenance/backfill-online-order-opportunities.ts",
-    "maintenance:send-postventa-survey": "tsx --tsconfig scripts/tsconfig.json scripts/maintenance/send-postventa-survey-batch.ts"
+    "maintenance:send-postventa-survey": "tsx --tsconfig scripts/tsconfig.json scripts/maintenance/send-postventa-survey-batch.ts",
+    "maintenance:resync-customer-tags": "tsx --tsconfig scripts/tsconfig.json scripts/maintenance/resync-customer-tags.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.1.0",
