@@ -169,6 +169,30 @@ export const REALTIME_BURST_FULL_RELOAD_THRESHOLD = 8;
 export const METAS_REFETCH_MIN_GAP_MS = 60_000 as const;
 
 /**
+ * Retención de `whaapy_raw_webhooks`, la bitácora de ingreso que guarda el
+ * cuerpo crudo de CADA webhook de Shopify y Whaapy.
+ *
+ * Nació como herramienta de diagnóstico (M4) y nadie le puso caducidad: en 206
+ * días acumuló 26,114 filas de ~25 KB — **~630 MB de una base de 821 MB**, tres
+ * cuartas partes del total. Eso rebasó el tamaño del plan de Supabase y el
+ * proyecto quedó restringido 46 h: nadie podía entrar y los webhooks entrantes
+ * se perdían.
+ *
+ * 15 días: la tarjeta de Admin → Integraciones mira las últimas 24 h, y los
+ * diagnósticos reales (secret HMAC desactualizado, el etiquetado masivo de
+ * clientes que Shopify no notifica) se hicieron sobre eventos de esa misma
+ * semana. Guardar medio año no sirvió para nada que no sirviera una quincena.
+ *
+ * NO se borra la tabla: es la única bitácora de ingreso que no depende de
+ * resolver el tenant, y por eso es lo único que ve los rechazos que ocurren
+ * ANTES de saber de qué organización es el evento.
+ */
+export const RAW_WEBHOOK_RETENTION_DAYS = 15 as const;
+
+/** Filas por lote al purgar la bitácora de ingreso (evita un DELETE gigante). */
+export const RAW_WEBHOOK_PURGE_BATCH = 500 as const;
+
+/**
  * Auto-ocultar cerradas (anti-ruido — Fix de pipeline).
  *
  * `DEFAULT_HIDE_CLOSED_AFTER_DAYS` — umbral global por defecto: una opp

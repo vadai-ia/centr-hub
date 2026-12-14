@@ -21,6 +21,7 @@ import { leadWebhookFunctions } from "./lead-webhook";
 import { whaapyInboundHealthFunctions } from "./whaapy-inbound-health";
 import { taskReminderFunctions } from "./task-reminder-cron";
 import { whaapyMessageFunctions } from "./whaapy-messages";
+import { rawWebhookRetentionFunctions } from "./raw-webhook-retention";
 
 /**
  * Registro completo de funciones Inngest para servir desde
@@ -52,4 +53,5 @@ export const allFunctions = [
   ...whaapyInboundHealthFunctions,
   ...taskReminderFunctions,
   ...whaapyMessageFunctions,
+  ...rawWebhookRetentionFunctions,
 ];

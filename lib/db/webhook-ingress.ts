@@ -1,6 +1,7 @@
 import "server-only";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import type { IntegrationProvider } from "@/lib/types/database";
+import { RAW_WEBHOOK_PURGE_BATCH } from "@/lib/constants";
 
 /**
  * Observabilidad de ingreso de webhooks — capa compartida (0046).
@@ -180,4 +181,75 @@ export async function getIngressStats(
     lastExitReason: rows[0]?.exit_reason ?? null,
     lastReceivedAt: rows[0]?.received_at ?? null,
   };
+}
+
+// ============================================================
+// Retención
+// ============================================================
+
+export interface RawWebhookPurgeResult {
+  /** Filas efectivamente borradas en esta corrida. */
+  deleted: number;
+  /** Quedaban más viejas que el corte al terminar (se alcanzó `maxBatches`). */
+  truncated: boolean;
+}
+
+/**
+ * Borra la bitácora de ingreso anterior al corte, POR LOTES.
+ *
+ * Por lotes y no en un solo DELETE porque la primera corrida arrastra decenas
+ * de miles de filas de ~25 KB: un borrado único corre el riesgo de topar el
+ * statement timeout y dejar la tabla intacta corrida tras corrida — el peor
+ * resultado posible, porque el síntoma sería "la retención no sirve".
+ *
+ * `maxBatches` acota lo que una sola corrida puede borrar: el cron diario no
+ * debe convertirse en una operación larga si alguien lo despierta sobre una
+ * tabla enorme. Lo que no alcance se lleva al día siguiente (`truncated`).
+ *
+ * Tabla SIN `organization_id` (ver cabecera): la purga es global a propósito,
+ * no lleva contexto de tenant.
+ */
+export async function purgeRawWebhooksOlderThan(
+  cutoffIso: string,
+  opts: { batchSize?: number; maxBatches?: number } = {},
+): Promise<RawWebhookPurgeResult> {
+  const batchSize = opts.batchSize ?? RAW_WEBHOOK_PURGE_BATCH;
+  const maxBatches = opts.maxBatches ?? 200;
+  const supabase = getSupabaseAdminClient();
+  let deleted = 0;
+
+  for (let i = 0; i < maxBatches; i += 1) {
+    const { data, error } = await supabase
+      .from("whaapy_raw_webhooks")
+      .select("id")
+      .lt("received_at", cutoffIso)
+      .order("received_at", { ascending: true })
+      .limit(batchSize);
+    if (error) throw error;
+    const ids = ((data ?? []) as Array<{ id: string }>).map((r) => r.id);
+    if (ids.length === 0) return { deleted, truncated: false };
+
+    // Se re-filtra por la fecha en el propio DELETE: entre la lectura y el
+    // borrado no puede colarse una fila reciente aunque el id se reusara.
+    const { data: gone, error: delErr } = await supabase
+      .from("whaapy_raw_webhooks")
+      .delete()
+      .in("id", ids)
+      .lt("received_at", cutoffIso)
+      .select("id");
+    if (delErr) throw delErr;
+    deleted += (gone ?? []).length;
+  }
+  return { deleted, truncated: true };
+}
+
+/** Cuántas filas quedan por debajo del corte (para el dry-run y el reporte). */
+export async function countRawWebhooksOlderThan(cutoffIso: string): Promise<number> {
+  const supabase = getSupabaseAdminClient();
+  const { count, error } = await supabase
+    .from("whaapy_raw_webhooks")
+    .select("id", { count: "exact", head: true })
+    .lt("received_at", cutoffIso);
+  if (error) throw error;
+  return count ?? 0;
 }

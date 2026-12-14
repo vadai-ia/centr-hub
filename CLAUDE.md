@@ -1185,3 +1185,32 @@ Hoy `MonthHistory` vuelve a pedir el logrado en `visibilitychange` y `focus`, co
 **Sigue pendiente** la misma leyenda en la tarjeta "Metas del mes" del Dashboard: ahí el refresco no conviene (recalcular el tablero entero es caro), solo la hora.
 
 **No requiere migración.**
+
+## Retención de la bitácora de ingreso (`whaapy_raw_webhooks`)
+
+La tabla que guarda el cuerpo crudo de cada webhook **nació sin caducidad** y creció 206 días hasta ser **~630 MB de una base de 821 MB**. Eso rebasó el plan de Supabase y el proyecto quedó **restringido 46 h** (12-dic 12:47 → 14-dic 10:58): nadie podía entrar y ningún webhook entrante se pudo escribir. No fue un pico de tráfico — fue crecimiento sin freno de una herramienta de diagnóstico.
+
+Hoy la limpia el cron **`raw-webhook-retention-daily`** (03:45 MX, diario) conservando `RAW_WEBHOOK_RETENTION_DAYS` = **15 días**.
+
+**Por qué 15 y no más:** la tarjeta de Admin → Integraciones mira las **últimas 24 h**, y los dos diagnósticos reales que justificaron la tabla —el secret HMAC desactualizado y el etiquetado masivo de clientes que Shopify no notifica— se hicieron sobre eventos de esa misma semana. Medio año guardado no sirvió para nada que no sirviera una quincena.
+
+**La tabla NO se borra ni se toca su rol.** Es la única bitácora de ingreso **sin `organization_id`**, y por eso es lo único que ve los rechazos que ocurren ANTES de resolver el tenant (dominio desconocido, firma inválida). Por lo mismo la purga es **global**, sin contexto de tenant.
+
+**La purga re-filtra la fecha en el propio DELETE**, no solo borra los ids que leyó: es lo que hace imposible que una corrida se lleve eventos recientes. Y va **por lotes** (`RAW_WEBHOOK_PURGE_BATCH`) porque la primera arrastraba 20,430 filas y un DELETE único arriesga topar el statement timeout y no borrar nada, corrida tras corrida.
+
+**Diario y sin kill switch de env**, a diferencia del motor de Post-venta: no mueve etapas, no manda mensajes, no toca una fila de negocio.
+
+**`audit_log` va en 50,695 filas** (el triple que en octubre). Pesa poco por fila, pero merece su propia retención antes de que sea el siguiente problema.
+
+### Pasos operativos (NO son código del repo)
+
+1. **Primera corrida ya ejecutada:** 20,430 filas borradas (quedaron 5,701).
+   ```
+   npm run maintenance:purge-raw-webhooks            # dry-run
+   npm run maintenance:purge-raw-webhooks -- --apply
+   ```
+2. **`VACUUM` obligatorio para que el tamaño baje de verdad.** Postgres no devuelve el espacio al disco con un DELETE: lo deja reutilizable. Hasta correr esto, Supabase sigue reportando ~821 MB. En el SQL Editor, **en hora tranquila** (toma un lock breve sobre la tabla; un webhook que llegue justo entonces espera):
+   ```sql
+   VACUUM (FULL, ANALYZE) public.whaapy_raw_webhooks;
+   ```
+3. **Spend Cap encendido** en Supabase Pro: tras la limpieza quedamos muy por debajo de lo incluido (8 GB de base, 250 GB de salida), así que el cap no tira el servicio y sí protege de una factura desbocada.
