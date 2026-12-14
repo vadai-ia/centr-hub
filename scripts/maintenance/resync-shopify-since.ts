@@ -37,6 +37,14 @@ import type { UUID } from "@/lib/types/database";
 
 loadDotenv({ path: resolve(process.cwd(), ".env.local") });
 
+/**
+ * Algo que el OPERADOR tiene que arreglar (una variable sin valor, una fecha
+ * mal escrita), no un bug del script. Se imprime como mensaje limpio y sin
+ * stack: el stack esconde la línea que importa justo cuando quien lee la
+ * terminal no es quien escribió el código.
+ */
+class ErrorDeConfiguracion extends Error {}
+
 function arg(name: string): string | null {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 ? process.argv[i + 1] ?? null : null;
@@ -86,7 +94,7 @@ async function main() {
   const from = arg("from");
   const only = arg("only") as Recurso | null;
   const apply = process.argv.includes("--apply");
-  if (!from) throw new Error('Falta --from (ej. --from 2026-12-12 o una fecha ISO completa)');
+  if (!from) throw new ErrorDeConfiguracion("Falta --from (ej. --from 2026-12-12 o una fecha ISO completa)");
 
   const desde = DateTime.fromISO(from, { zone: "utc" });
   if (!desde.isValid) throw new Error(`--from inválido: ${from}`);
@@ -95,10 +103,14 @@ async function main() {
   // El envío a Inngest necesita la clave de eventos, que vive en Vercel y NO
   // en `.env.local`. Sin esto el script falla UNA vez por registro con el
   // mismo error: ruido que esconde que no se procesó nada.
-  if (apply && !process.env.INNGEST_EVENT_KEY) {
-    throw new Error(
-      "Falta INNGEST_EVENT_KEY en .env.local — sin ella no se puede encolar nada.\n" +
-        "Cópiala de Inngest (Settings → Event Keys) o de las variables de Vercel.\n" +
+  // `.trim()` a propósito: una línea `INNGEST_EVENT_KEY=` (presente pero
+  // vacía) es el caso real que ocurrió, y sin esto pasaría el guard para ir a
+  // fallar 33 veces contra Inngest sin decir por qué.
+  if (apply && !(process.env.INNGEST_EVENT_KEY ?? "").trim()) {
+    throw new ErrorDeConfiguracion(
+      "INNGEST_EVENT_KEY está vacía o no existe en .env.local — sin ella no se encola nada.\n" +
+        "Cópiala de Inngest → Settings → Event Keys (o de las variables de Vercel)\n" +
+        "y pégala como  INNGEST_EVENT_KEY=xxxxx  (sin comillas).\n" +
         "El dry-run funciona sin ella.",
     );
   }
@@ -176,6 +188,10 @@ async function main() {
 }
 
 main().catch((e) => {
-  console.error(e);
+  if (e instanceof ErrorDeConfiguracion) {
+    console.error(`\n${e.message}\n`);
+  } else {
+    console.error(e);
+  }
   process.exit(1);
 });
